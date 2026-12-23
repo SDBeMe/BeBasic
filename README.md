@@ -1,428 +1,267 @@
-# BeBasic — Take 115
+# BeBasic
 
-**A small, statically typed, 64-bit subset of PowerBASIC for Windows x64.**
+**A small, strict, AI-friendly BASIC that compiles to native 64-bit Windows executables.**
 
-BeBasic compiles `.bb` source to C++17 and builds it with the MSYS2 MinGW-w64 UCRT64 G++
-toolchain to produce native 64-bit Windows executables. It keeps the parts of PowerBASIC that
-make small Windows programs pleasant — one-based dynamic strings, PowerBASIC-style arrays,
-UDTs, `Select Case`, `Try`/`Catch`/`Finally`, a thin Win32 GUI layer, and a compact GDI+ canvas —
-while removing the legacy surface that complicates a modern 64-bit compiler.
+`Version 0.3.0` · `Windows x64` · `Public domain`
 
-| | |
+**BeBasic** is a small, strict, statically typed BASIC for 64-bit Windows. A UTF-8 `.bb` program compiles to a single native x64 `.exe`: the compiler type-checks the whole program, lowers it to C++17, and links it with a header-only runtime. There is no VM, no interpreter, and no runtime to install — built programs link statically and import only Windows system DLLs.
+
+The language is deliberately tiny: **34 keywords**, uniform `End X` blocks, one way to do each thing. The standard library is deliberately not: **968 built-ins** cover Unicode 15.1 text, regular expressions, JSON/CSV/INI/URL, hashing and encodings, gzip and ZIP, SQLite, HTTP, worker threads, native Win32 GUI, a vector/raster Canvas, software 3D, and digital audio.
+
+BeBasic is **AI-friendly by design**. The complete language reference is eight flat Markdown files, `bbasic ai-index` exposes the compiler's own registry as JSON, and the rules are regular enough to hold in context — and strict enough that type and naming mistakes are compile errors rather than silent conversions.
+
+Everything — compiler and tools, runtime, manual, examples, and tests — is in this one archive. Extract it and open `Installation.html` to begin; the searchable manual is `Doc\index.html` and the example catalogue starts at `examples\README.md`.
+
+## What is in the archive
+
+Extract the archive to a folder such as `C:\BeBasic` and keep its structure intact.
+
+| Path | Contents |
 |---|---|
-| **Release** | Take 115 |
-| **Date** | 2026-12-12 |
-| **Platform** | Windows x64 |
-| **Toolchain** | MSYS2 MinGW-w64 UCRT64 G++ 15.x |
-| **Output** | Native 64-bit `.exe` (no interpreter, no BeBasic runtime DLL) |
-| **Entry point** | `Main() As I64` |
-| **Compiler** | `bin\bebasic.exe` |
-| **Resource builder** | `bin\bres.exe` |
-| **Tools** | `bin\ebuild.exe`, `bin\bebuild.exe`, `bin\InstallGPP.exe` |
-| **Verification** | 93 positive test programs / 116 negative tests — all passing |
+| `bin\` | Ready-to-run Windows tools: `bbasic.exe` (the compiler), `BeStudio.exe` (IDE), `BeForm.exe` (form designer), `InstallGPP.exe` (toolchain installer), `BeSetup.exe` (environment check), `BeInspect.exe` (program inspector), their `guide.html` resource folders, and `ReadMe.txt`. |
+| `Installation.html`, `Doc\` | The simple installation page and the complete offline HTML manual (`Doc\index.html`, 139 pages with search). |
+| `examples\` | 339 runnable `.bb` examples in 14 collections, 140 rendered PNGs under `examples\gallery\`, and the showcase verifier. |
+| `runtime\` | Header-only runtime linked into every generated program: `bb_runtime.hpp`, `bb_unicode.hpp`, `bb_d128.hpp`, `bb_f256.hpp`. |
+| `src\`, `build.bat` | Compiler sources in C++17 and the script that rebuilds `bin\bbasic.exe`. |
+| `tests\` | 2,700+ `.bb` test files in `tests\cases\` plus `run_tests.py` and the integration checks. |
+| `AI_START.md`, `Language.md`, `Flow.md`, `Arrays.md`, `IO.md`, `GUI.md`, `Graphics.md`, `Audio.md` | The complete language reference. |
+| `AIAssistance\` | 14 topic-by-topic AI prompt scripts, an offline browser/combiner (`index.html`), and `FrontierAI.md`. |
+| `ide\`, `formbuilder\`, `installgpp\`, `besetup\`, `beinspect\` | Sources, guides, and tests for the five desktop tools. |
+| `internal\`, `auto\`, `tools\` | Maintainer documentation, automation scripts, and shared helper code. |
+| `LICENSE.txt`, `THIRD_PARTY_NOTICES.txt` | Release terms and third-party notices. |
 
----
-
-## Highlights
-
-- **64-bit only.** Every program is compiled to native x64 code; there is no 32-bit mode.
-- **Fixed-width types.** `F32`, `F64`, `I8`, `I16`, `I32`, `I64`, `U8`, `U16`, `U32`, `U64`,
-  plus `S8`/`S16` dynamic strings and user-defined `TYPE`s. PowerBASIC type names are rejected
-  with a hint naming the BeBasic replacement.
-- **Explicit by design.** No default types, no undeclared variables, and no sigils: `A$` is not a
-  valid name. Every variable and parameter is declared with `As <Type>`.
-- **One-based strings.** `S8` is a dynamic 8-bit string and `S16` a dynamic 16-bit string; both
-  use PowerBASIC's one-based indexing. Text functions mix widths and promote automatically.
-- **PowerBASIC-style arrays.** `Dim a(10)`, `Dim a(1 To 10)`, dynamic `Dim a()`, `ReDim` and
-  `ReDim Preserve`, `Option Base`, `LBound`/`UBound`, the `Arr*` add/insert/delete/sort/
-  reverse/search helpers, and deep `ArrClone source(), destination()`. Dimensions and indexes
-  are `I64`; up to four dimensions.
-- **UDTs with modern members.** Dynamic strings, fixed and dynamic array fields, arrays of UDTs,
-  pointer fields, recursive relationships through dynamic array fields (`Kids() As Node`),
-  operator overloading, and direct UDT return values.
-- **Persistent `Static` locals.** Procedure-level `Static` scalars, `S8`/`S16` strings, UDTs,
-  fixed arrays, and dynamic arrays survive calls and honor a one-time initializer.
-- **Familiar control flow.** `If`, `For`/`Next` (including `Next j, i`), `While`/`Wend`,
-  `Do`/`Loop`, `Select Case` with values/ranges/`Is`/`Case CI`/`AS <type>`, targeted and
-  multi-level `Exit`, `Iterate`, `GoTo`, `On Goto`, labels, `Return`, and `End`.
-- **Structured errors.** `Try`/`Catch`/`Finally`, `Exit Try`, `Error`, `Err`, and
-  `BErrorText`; no `ON ERROR`/`RESUME` state machine.
-- **GUI without DDT.** A compact `Gui*` Win32 wrapper for windows, dialogs, controls, menus,
-  timers, common controls, DPI awareness, themes, drag-and-drop, callbacks, anchors/docking,
-  split containers, fullscreen, and XInput gamepad polling.
-- **Graphics built in.** The `Gr*` GDI+ canvas API covers anti-aliased shapes, alpha, gradients,
-  clipping, rounded boxes, arcs/pies, rich text, paths, image transforms, PNG/JPEG/BMP I/O,
-  pixel buffers, mouse/keyboard input, game helpers, and a 2D camera.
-- **Simulated 3D.** The `G3*` include library draws shaded prisms and balls with perspective,
-  fog, a ground grid, labels, and painter sorting.
-- **I/O and system services.** Console I/O, text/binary/random files, whole-file helpers,
-  directory listing and recursion, path helpers, clipboard text, environment, clock, process
-  commands, HTTP (`BWeb*`), ZIP archives (`BZip*`), and optional SQLite (`SQLite*`).
-- **Audio.** `BAudio*` MCI channels for WAV/MP3/MIDI and RCDATA resources, synthesized tones,
-  software volume, and MML music through `BPlay`.
-- **Native extensions.** `Declare Function ... Lib "file.dll"` links a G++-built DLL directly;
-  `#Link` adds native libraries; `BLoadLibrary`/`BGetProcAddress`/`BFreeLibrary` plus `CallUsing`
-  support optional run-time-loaded DLLs.
-- **Form builder.** BeBuild M1–M11: `.bfl` forms and projects, generated BeBasic source,
-  canvas/image resources, and a full visual editor (`bin\bebuild.exe`).
-- **Source-mapped diagnostics.** Generated C++ carries `#line` directives back to the `.bb`
-  file, so G++ errors point at BeBasic source lines.
-
----
-
-## What is new in Take 115
-
-Take 115 adds a deep whole-array copy and a toolchain installer. There are no syntax changes.
-
-- **`ArrClone source(), destination()`** replaces the destination's rank, bounds, and elements
-  with a deep copy of the source. Numeric, `S8`/`S16`, UDT, fixed/dynamic array-field, and
-  recursive dynamic-array values copy by value. Arrays of pointers and UDTs containing pointer
-  fields are compile errors, because the copy would alias rather than own. Whole-array
-  assignment remains unsupported; use `ArrClone`.
-- **`bin\InstallGPP.exe`** is a GUI checker/installer for the MSYS2 UCRT64 G++ toolchain. It
-  detects 64-bit G++ 15.x, installs MSYS2 and `mingw-w64-ucrt-x86_64-gcc` when needed, adds
-  `C:\msys64\ucrt64\bin` to the user PATH, and reports the final status. For automation,
-  `bin\InstallGPP.exe --report status.txt` writes a key=value report and exits `0` only when
-  the toolchain is ready; installs also write `bin\InstallGPP.log`.
-- **Tests:** added `tests\t94_arr_clone.bb` and negatives `e116_arr_clone_pointer`,
-  `e117_arr_clone_udt_pointer`, and `e118_arr_clone_type`.
-- Rebuilt `bin\bebasic.exe`, `bin\bres.exe`, `bin\ebuild.exe`, `bin\bebuild.exe`, and
-  `bin\InstallGPP.exe`; all tests pass.
-
-### Also in this build (Takes 112–114)
-
-- **Take 114:** recursive UDT relationships through dynamic array fields (`Kids() As Node`,
-  mutual `A.Bs() As B` / `B.As_() As A`), deep `ReDim` field targets, and recursive
-  `ArrToS8`/`S8ToArr` round-trips for finite trees. Direct and fixed-size by-value cycles
-  remain compile errors.
-- **Take 113:** project relocation from `C:\BeBasic261202` to `C:\BeBasic`; every absolute path
-  in the sources, docs, examples, tests, and BeEd was updated and the toolchain was rebuilt.
-- **Take 112:** persistent `Static` locals for scalars, `S8`/`S16` strings, UDTs, fixed arrays,
-  and dynamic arrays, with a one-time initializer.
-
----
+If `bin\` is missing or empty, the archive is a source-only copy: see **Building from source** below to create `bin\bbasic.exe` first.
 
 ## Quick start
 
-Build the compiler and tools:
+1. **Extract the archive** to `C:\BeBasic` (any other folder such as `D:\Tools\BeBasic` works too). No installer is needed, and nothing is written to the registry — just keep the folder together.
+2. **Install G++.** Double-click `bin\InstallGPP.exe` and click **Install / Repair**, then approve the Windows administrator prompt. It installs MSYS2 UCRT64 G++ (GCC 15 or newer), `windres`, the static C++ libraries, and zlib — normally into `C:\msys64` — adds `C:\msys64\ucrt64\bin` to your user `PATH`, and verifies the result with a test compile.
+3. **Add `C:\BeBasic\bin` to your `PATH`.** Open **Edit environment variables for your account** from the Start menu, select `Path`, choose **Edit > New**, and add your `BeBasic\bin` folder.
+4. **Verify.** Open a new terminal and run `C:\BeBasic\bin\BeSetup.exe`. A verdict of `READY TO BUILD` (or `READY WITH WARNINGS` — read the warnings) means the installation is done; `ACTION REQUIRED` lists what to fix.
 
-```bat
-build.bat
-```
+`Installation.html` has the full walkthrough, including `BeSetup.exe` and `BeInspect.exe`. Python 3 is optional — it is needed only for the test runner and the showcase verifier.
 
-Compile and run the Hello World sample:
+### Hello, BeBasic
 
-```bat
-bin\bebasic.exe examples\GettingStarted\HelloWorld.bb -r
-```
-
-A minimal program:
+Create `hello.bb`:
 
 ```basic
 Function Main() As I64
-    BPrint "Hello, BeBasic!"
-    Main = 0
+    BPrintLn("Hello, BeBasic!")
+    Return 0
 End Function
 ```
 
-Compiler options:
+```bat
+:: type-check only; no C++ is generated
+bbasic check hello.bb
+
+:: build a temporary executable and run it
+bbasic run hello.bb
+
+:: write hello.exe next to hello.bb
+bbasic build hello.bb
+
+:: windowed-subsystem build (no console window), with default icon and manifest
+bbasic build hello.bb --gui
+```
+
+If `bin\` is not on `PATH`, call `bin\bbasic.exe` instead of `bbasic`. Exit codes: `0` success, `1` compile error or failed test run, `2` uncaught runtime error.
+
+The first example in the archive is `examples\00_basics\hello.bb` — run it with `bbasic run examples\00_basics\hello.bb`.
+
+## The language
+
+The whole language rests on five nouns — **values**, **text** (`S8`), **lists** (`T()`), **records** (`Type`), and **procedures** (`Function`) — and ten laws that never bend.
+
+### The ten laws
+
+1. **Declarations only at top level.** A program is `Import`, `Const`, `Type`, `Form`, and `Function` declarations. All executable code lives in `Function`s; execution starts at `Function Main() As I64`.
+2. **Every variable is declared.** `Dim name As Type` sits at the top level of a Function body, never inside a block. Locals default to `0`, `""`, or `False`.
+3. **One statement per line.** No semicolons, no line continuations, no labels. Comments start with `'` and run to the end of the line.
+4. **Case-insensitive, never ambiguous.** Keywords, built-ins, and identifiers ignore case, while the declared spelling is preserved. Names that differ only by case collide (`E2002`); strings and file contents stay case-sensitive.
+5. **Uniform block closers.** `If`/`End If`, `For`/`End For`, `While`/`End While`, `Do`/`End Do`, `Select Case`/`End Select`, `Try`/`End Try`, `Type`/`End Type`, `Form`/`End Form`, `Function`/`End Function`. There is no `Then`, `Next`, `Wend`, `Loop`, `Sub`, `GoTo`, or single-line `If`.
+6. **Strict types, no implicit conversions.** Conditions require `Bool`; arithmetic operands must have the same type; only untyped literals adapt. Conversions are written out: `I64(x)`, `F64(x)`, `D128(x)`, `BStr(x)`, `BVal(s)`.
+7. **Zero-based everywhere.** Array and string indices are `I64`. Writing past an array's end grows it and fills gaps with zero/empty defaults; reading out of range raises runtime error `2`.
+8. **Namespace law.** Only the 34 keywords, the fixed type names, and exact built-in names are reserved. Everything else is free for variables, parameters, fields, `Type`s, `Function`s, and `Const`s.
+9. **No globals, pointers, or manual memory.** Values — including strings, arrays, containers, and records — are self-contained and deep-copied. `ByRef` is explicit.
+10. **One way to do each thing.** No aliases, overloading, optional arguments, operator overloading, macros, methods, inheritance, or `null`.
+
+**Deliberately absent:** truthiness, bitwise operators, `Until` loops, user generics, closures/callbacks, FFI, and theme-aware GUI. Before assuming a feature exists, read the non-features list in `AI_START.md` — if a feature is not documented in the root reference files, it is not part of the language.
+
+### The compiler explains itself
 
 ```text
--o <file>       output executable
--r              run after a successful build
--k              keep the generated C++ file
--v              verbose output
---check         validate only (no G++ call, no output files)
---gui           force the Windows subsystem
---static        link the C++ runtime statically
---icon <file>   use a custom .ico
---manifest <f>  use a custom manifest
---res <file>    use an existing .res / COFF resource object
---no-res        skip icon and manifest resources
---ask-res       ask before a GUI build embeds resources
+hello.bb:4:8: error E2003: If condition must be Bool, found I64 (use a comparison such as 'x <> 0')
+hello.bb:4:14: error E1002: BeBasic 'If' has no 'Then'; end the line after the condition
+hello.bb:5:9: error E2006: Dim is only allowed at the top level of a Function body (not inside a block)
 ```
 
-GUI builds automatically receive an icon and manifest from `bin\bres.exe`. The defaults are a
-generated "lake, blue sky, sun, green hills" icon and a manifest that enables ComCtl32 v6 visual
-styles, per-monitor DPI, and the supported-OS list.
+Diagnostics are `file:line:col: error E####: message`, reported for the first error in the owning file (including imported modules). Runtime failures raise numeric codes `1`–`101`, catchable with `Try`/`Catch e As I64`, and `BErrorText(e)` returns the standard text.
 
-For a headless toolchain check:
+### A native window
 
-```bat
-bin\InstallGPP.exe --report "%TEMP%\bebasic-toolchain.txt"
+A `Form` is a record: declared fields (`Saved As I64`) plus controls with position, size, and anchors. Event handlers are ordinary Functions wired by name — no handles, no message loop:
+
+```basic
+Form MainForm
+    Title = "Note"
+    Width = 420
+    Height = 260
+    Resizable = True
+    Saved As I64
+    TextBox NoteText = "hello" At 16, 16 Size 388, 28 Anchor = "LTR"
+    Button Save = "Save" At 310, 200 Size 94, 30 Anchor = "RB"
+End Form
+
+Function Save_Click(ByRef f As MainForm)
+    f.Saved = f.Saved + 1
+    BPrintLn(f.NoteText.Text)
+    BGuiClose(f)
+End Function
+
+Function Main() As I64
+    Dim f As MainForm
+    BGuiRun(f)
+    BPrintLn("saved=" + BStr(f.Saved))
+    Return 0
+End Function
 ```
 
----
+The 14 controls are `Label`, `TextBox`, `Button`, `CheckBox`, `ListBox`, `ComboBox`, `ProgressBar`, `Table`, `Tabs`, `Tree`, `Canvas`, `Panel`, `Splitter`, and `RichText` — with anchors, `Dock` layout, scrolling, per-monitor DPI V2, fonts, menus, `Timer`, modal dialogs, and the declarative `BDialog*` builder.
+
+### Exact decimals and real JSON
+
+Text-format helpers are stateless functions over `S8`, so they compose with strict typing and exact arithmetic without handle types:
+
+```basic
+' Sum exact decimal prices stored in a JSON document.
+Function Main() As I64
+    Dim doc As S8
+    Dim i As I64
+    Dim total As D128
+    doc = "{\"prices\":[\"12.50\",\"4.25\",\"8.00\"]}"
+    For i = 0 To BJsonCount(doc, "/prices") - 1
+        total = total + BVal128(BJsonString(doc, "/prices/" + BStr(i)))
+    End For
+    BPrintLn("total = " + BDecimalFormat(total, 2))   ' total = 24.75
+    Return 0
+End Function
+```
+
+`D128` is a base-10 decimal with 34 significant digits, so the prices add exactly. JSON support is strict RFC 8259 with JSON Pointer queries — plus writers, JSON Patch, Merge Patch, structural equality, diff, flatten/unflatten, and key sorting. Most library families work on plain values like this — no handles and no hidden state, which also makes the stateless helpers safe to call from worker threads.
+
+## Standard library
+
+Every built-in starts with `B` and is listed in the reference with an exact signature and a stable `file#anchor` pointer. Here is how the 968 built-ins are distributed across the reference files:
+
+| Area and reference file | Count | What you get |
+|---|---:|---|
+| **Core, text, math, time, threads** — `Language.md` | 199 | `Bool`; integers `I8`–`I64` and `U8`–`U64`; floats `F32`, `F64`, and software `F256`; exact decimal `D128`; UTF-8 `S8`. Unicode 15.1 case mapping, folding, normalization, grapheme clusters, and display width; ECMAScript regex, glob, XML/HTML escaping; `BBit*` operations, deterministic SplitMix64 random, dates/times/durations and ISO 8601 weeks; compile-time-checked worker threads. |
+| **Control flow and errors** — `Flow.md` | 3 | `If`, counted `For`, `For Each`, `While`, `Do`, `Select Case`, `Exit`/`Iterate`/`Return`, `Try`/`Catch`/`Finally`; runtime error codes `1`–`101`, `BErrorText`, `BAssert`. |
+| **Arrays, containers, sorting** — `Arrays.md` | 30 | Zero-based, auto-growing `T()`; `BDeque`, `BMap`, `BTree`, `BSet`; slicing and conversions; `BSort`, `BIndexOf`, `BBinarySearch`, and `BInsertPos` with custom comparators; set algebra and map merge. |
+| **I/O, data formats, web, database** — `IO.md` | 125 | Console, files, paths, environment, clipboard; CSV, strict JSON (Pointer, Patch, Merge Patch, diff, flatten), INI, URL parsing and query editing; `BSave`/`BLoad` persistence with schema evolution; Base64/32/58/85/45, hex, RLE, CRC32/Adler32, MD5/SHA-1/SHA-2/SHA-3, HMAC, PBKDF2; gzip, ZIP, WinHTTP, SQLite. |
+| **GUI, dialogs, Canvas, RichText** — `GUI.md` | 493 | `Form` declarations and 14 native controls; anchors, `Dock`, scrolling, per-monitor DPI V2, fonts, menus, `Timer`; modal dialogs and the declarative `BDialog*` builder with validation rules, conditions, live handlers, and field restructuring; `Canvas` with anti-aliased paths, gradients, resampling, and 100+ pixel filters; `RichText`; spell check and text-to-speech. |
+| **Graphics and simulated 3D** — `Graphics.md` | 59 | `BGr*` software canvas: primitives, alpha, clipping, text and fonts, PNG/BMP read/write and scaled draws, game/window helpers; `BG3*` wireframe and flat-shaded 3D primitives with a movable camera. |
+| **Audio** — `Audio.md` | 59 | `BAudio*` MML music, tones, four synthesis waveforms, MCI playback; WAV inspection, mixing, trimming, resampling, filters, chorus/flanger, compressor/expander/limiter, comb and Schroeder reverb, and generators. |
+| **Total** | **968** | |
 
 ## Tooling
 
-- `bin\bebasic.exe <program.bb> [...]` — the compiler described above.
-- `bin\ebuild.exe <form.bfl|project.bfl> [--out <dir>] [--check] [--rewrite <out.bfl>]` —
-  BeBuild CLI/generator. `--app` also writes `Program.bb`; `--ext bi|bb` chooses the generated
-  include extension (default `.bi`).
-- `bin\bebuild.exe [form.bfl]` — the BeBuild editor: layout spacing, grid/snap/zoom, undo/redo,
-  multi-select, align/distribute, guides, copy/paste, z-order, menu editor, tab pages, split
-  panes, templates, tab-strip/split-bar editing, wheel zoom, Canvas/GDI+ properties, image
-  assets with fit/preview, app icon/manifest fields, and generated build scripts.
-- `bin\InstallGPP.exe` — toolchain checker/installer.
-- `bin\bres.exe` — icon/manifest resource object builder.
+One compiler and five desktop tools, all native, statically linked Windows executables. Every tool has its own F1 guide in `bin\<Tool>\guide.html`.
 
-Generated include files are regular BeBasic source; `.Draw` hooks and image resources are
-supported; leading `.bfl` comments are preserved.
-
----
-
-## Language at a glance
-
-```basic
-' UDTs are declared outside procedures
-Type Person
-    Name As S8
-    Scores() As I64
-End Type
-
-Function Main() As I64
-    ' Explicit types only
-    Dim count As I64
-    Dim ratio As F64
-    Dim name As S8
-    Dim wide As S16
-
-    ' One-based dynamic strings
-    name = "BeBasic"
-    BPrint Mid(name, 3, 3)          ' "Bas"
-
-    ' PowerBASIC-style arrays
-    Dim values(1 To 3) As I64
-    values(1) = 10
-    values(2) = 20
-    values(3) = 30
-    ArrAdd values(), 40             ' append at UBound + 1
-
-    ' Deep whole-array copy (destination adopts rank and bounds)
-    Dim copy() As I64
-    ArrClone values(), copy()
-
-    ' UDT with dynamic members
-    Dim p As Person
-    p.Name = "Ada"
-    ReDim p.Scores(2)
-    p.Scores(1) = 99
-
-    ' Control flow
-    For count = 1 To 3
-        Select Case values(count)
-        Case 10
-            BPrint "ten"
-        Case 20 To 30
-            BPrint "twenty through thirty"
-        Case Else
-            BPrint "other"
-        End Select
-    Next count
-
-    ' Structured errors
-    Try
-        Error 151
-    Catch
-        BPrint "caught: " & BErrorText(Err)
-    Finally
-        BPrint "cleanup"
-    End Try
-
-    Main = 0
-End Function
-```
-
----
-
-## Documentation map
-
-| File | Purpose |
+| `bbasic` command | What it does |
 |---|---|
-| `Doc\BeBasic.html` | Complete human guide: toolchain, language, flow, procedures, arrays, strings, UDTs, pointers, I/O, errors, GUI, graphics, 3D, internals, PowerBASIC migration, and index. |
-| `Doc\GUI.html` | Detailed GUI and layout guide: coordinates/DPI, anchors, docking, splitters, containers, callbacks, recipes, pitfalls, API, and samples. |
-| `Doc\Array.html` | Focused array guide: declarations, bounds, `ReDim`, the `Arr*` helpers, sorting/searching, UDT/string arrays, performance, and internals. |
-| `Doc\String.html` | Focused string guide: `S8`/`S16`, one-based indexing, every string function, Unicode rules, builders, and internals. |
-| `Doc\Audio.html` | Focused audio guide: MCI channels, tones, MML reference, looping, volume, cookbook, and troubleshooting. |
-| `Doc\SQLite.html` | Focused SQLite guide: setup, handles, cursor API, error rules, transactions, and cookbook. |
-| `Doc\Zip.html` | Focused ZIP guide: create stored archives, read stored/deflate entries, extract, limits, and cheat sheet. |
-| `Doc\BeBuild.html` | Form-builder tutorial/reference: setup, Greeter tutorial, editor map, `.bfl` format, generated files, events, projects, and build/share. |
-| `Doc\Difference.html` | PowerBASIC DDT vs BeBasic GUI: differences, mappings, migration recipes, and roadmap. |
-| `Doc\Extending.html` | Native C/C++ extension guide: ABI, linking, run-time loading, popular libraries, pitfalls. `Doc\Extending.txt` is a one-page summary. |
-| `Doc\Description.txt` | Brief plain-text project overview. |
-| `AI_START.md` | AI entry point: invariants, build/test commands, ordered routing table (#0–#8), change workflow. |
-| `BeBasic_AI.md` | Authoritative AI-oriented language and compiler reference. |
-| `Flow_AI.md` | AI-only control-flow reference: `If`, loops, `For`/`Next`, `Select Case`, exits, labels; §9 error handling. |
-| `Array_AI.md` | AI-only array reference: bounds, `ReDim`, `Arr*`, `ArrClone`, serialization, UDT arrays. |
-| `IO_AI.md` | AI-only I/O reference: console, files, directory listing, path helpers, web, ZIP; §11 SQLite. |
-| `GUI_AI.md` | AI-only GUI reference: `Gui*`, callbacks, menus, controls, DPI, themes. |
-| `Graphic_AI.md` | AI-only graphics reference: `Gr*` canvases, GDI+, images, input; §9 simulated 3D. |
-| `Audio_AI.md` | AI-only audio reference: `BAudio*` MCI channels, tones, MML. |
-| `BeBuild_AI.md` | AI-only form-builder reference: `.bfl` format, generator, editor, tests. |
-| `examples\README.md` | Index of all 158 example programs, grouped by chapter. |
-| `GitHub.txt` | This release description. |
+| `bbasic check file.bb` | Load `Import` files, lex, parse, and type-check. Prints `file.bb: OK`; generates no C++. |
+| `bbasic build file.bb [-o out.exe] [--emit-cpp gen.cpp] [--gui]` | Build the native executable (`file.exe` by default). `--emit-cpp` also saves the generated C++; `--gui` links as a windowed app. |
+| `bbasic run file.bb [--emit-cpp gen.cpp]` | Build a temporary executable, run it, and return its exit code. |
+| `bbasic test file.bb [-o out.exe]` | Run every zero-parameter, no-return `Function Test_*()` in source order, with `PASS`/`FAIL` lines and a summary. |
+| `bbasic form new\|add\|set\|remove\|list\|gen\|apply\|edit ...` | Build, generate, apply, or visually design `.bfl` form layouts. |
+| `bbasic ai-index` | Print the machine-readable JSON registry: conventions, keywords, types, all 968 built-ins with signatures and doc pointers, and diagnostics. |
+| `bbasic version` | Print the compiler version (`bbasic 0.3.0`). |
 
----
+| Desktop tool | What it does | Source folder |
+|---|---|---|
+| **BeStudio** | The IDE: compiler-driven syntax colouring, completion (`Ctrl+Space`), call tips, built-in reference (`Ctrl+F1`), clickable diagnostics, Check (`F6`), Build (`F4`), Build & Run (`F5`), Test (`F7`), BeForm hand-off (`F8`), App Layout support, and canonical Reformat Code (`Ctrl+Shift+F`). | `ide\` |
+| **BeForm** | Visual designer for `.bfl` form layouts: all 14 controls, live layout preview, six templates, snapping and guides, multi-select, undo/redo, property inspector, and handler editor with stubs — driving the real compiler for check, preview, generate, and apply. | `formbuilder\` |
+| **InstallGPP** | Checks for and installs or repairs the MSYS2 UCRT64 G++ toolchain (GCC 15+, `windres`, static libraries, zlib) and adds it to the user `PATH`. | `installgpp\` |
+| **BeSetup** | Read-only 17-step environment check: installation files, C++ toolchain, static libraries, real console and `--gui` test builds, `PATH` health, and optional components. | `besetup\` |
+| **BeInspect** | PE inspector and stand-alone check for any Windows `.exe`: headers, sections, imports/exports, resources, manifest, mitigations, signatures, hashes, capabilities, DLL dependencies, and a clean-room launch test. | `beinspect\` |
+
+BeStudio understands the release-first App Layout: open any file under `<App>\src\`, and Check/Build/Run target `src\main.bb`, write `<App>\<App>.exe`, and run from the app root — delete `src\` and the rest is the release.
+
+## Documentation and AI
+
+The entire language reference is eight flat Markdown files in the root of the archive — no build history, no phase plans, stable anchors:
+
+| File | Owns |
+|---|---|
+| `AI_START.md` | Entry point: reading order, the ten laws, deliberate non-features, quick cards. |
+| `Language.md` | Lexical rules and grammar, `Import`, keywords, types, declarations, expressions and operators, conversions, Text, Math, Bit operations, Date and Time, Threads, diagnostics, core limits. |
+| `Flow.md` | `If`, `For`, `For Each`, `While`, `Do`, `Select Case`, `Exit`, `Iterate`, `Return`, `Try`/`Catch`/`Finally`, runtime error codes. |
+| `Arrays.md` | `T()` arrays, `BDeque`, `BMap`, `BTree`, `BSet`, value semantics, slicing, conversions, sorting and searching. |
+| `IO.md` | Console, files and paths, CSV, JSON, INI, URL, `BSave`/`BLoad`, environment, clipboard, web, gzip, ZIP, SQLite. |
+| `GUI.md` | `Form` declarations, 14 controls, layout and docking, events, menus, `Timer`, resources, `Canvas`, `RichText`, dialogs, the `BDialog*` builder, limits. |
+| `Graphics.md` | `BGr*` software canvas, drawing, images, clipping, fonts, game/window helpers, `BG3*` simulated 3D, limits. |
+| `Audio.md` | `BAudio*`, MML, tones, waveforms, WAV utilities and transforms, playback, limits. |
+
+- **`bbasic ai-index`** prints the compiler's own registry as JSON: conventions, the 34 keywords, the fixed types, all 968 built-ins (`name`, exact `signature`, `doc` pointer, `description`), and diagnostic codes. BeStudio reads it at startup for highlighting, completion, call tips, and the built-in reference; the test suite compares it against this reference so the docs and compiler never drift.
+- **AI prompt scripts.** `AIAssistance\` provides 14 self-contained topic scripts — core language, text/Unicode, regex, encodings, dates, arrays/records, data formats, web/ZIP/SQLite, GUI forms, dialogs, Canvas, graphics/3D, audio, algorithms — with 133 compile-verified complete examples. Paste one into any AI chat, or open `AIAssistance\index.html` in a browser to browse, combine topics, and clean pasted code offline. Frontier-level models should read the design contract in `AIAssistance\FrontierAI.md` first.
+- **Offline manual.** Open `Doc\index.html` in any browser for the searchable 139-page HTML manual: installation, getting started, porting maps, the S8 string playbook, every built-in A–Z, runtime errors, limits, and cookbooks. `Installation.html` in the archive root is the quick-start page.
 
 ## Building from source
 
-Requirements:
-
-- Windows x64.
-- **MSYS2 MinGW-w64 UCRT64 G++ 15.x or newer** with C++17 support. A 32-bit toolchain will not
-  work.
-- `g++.exe` and `windres.exe` must be on `PATH`. `bres.exe` uses `windres.exe` for resources.
-
-Install the toolchain from [msys2.org](https://www.msys2.org/docs/installer/), open the
-**MSYS2 UCRT64** shell, and run:
+Only needed when `bin\` is missing or empty, or when you want to rebuild. Requirements: 64-bit Windows 10 or later, and the MSYS2 MinGW-w64 UCRT64 toolchain (`g++` 15+, `windres`, static `zlib`) with `C:\msys64\ucrt64\bin` on `PATH`. InstallGPP sets that up; the equivalent manual packages come from MSYS2 (https://www.msys2.org/).
 
 ```bat
-pacman -Syu
-pacman -S --needed mingw-w64-ucrt-x86_64-gcc
-```
-
-Verify:
-
-```bat
-g++ --version
-g++ -dumpmachine
-```
-
-Expected: GCC 15.2.0 (or newer) and `x86_64-w64-mingw32`.
-
-Build:
-
-```bat
+:: compiler → bin\bbasic.exe
 build.bat
+
+:: optional desktop tools → bin\BeStudio.exe, bin\BeForm.exe, ...
+ide\build.bat
+formbuilder\build.bat
+installgpp\build.bat
+besetup\build.bat
+beinspect\build.bat
 ```
 
-`build.bat` produces `bin\bebasic.exe`, `bin\bres.exe`, `bin\ebuild.exe`, `bin\bebuild.exe`, and
-`bin\InstallGPP.exe`. Even when using a prebuilt compiler, G++ is still required to compile each
-BeBasic program.
+`build.bat` compiles the C++17 compiler with `g++` alone.
 
----
+### Tests and verification
 
-## Release contents
-
-```text
-build.bat                       build the compiler, tools, and installer
-bin\bebasic.exe                 BeBasic compiler
-bin\bres.exe                    icon/manifest resource builder
-bin\ebuild.exe                  BeBuild CLI/generator
-bin\bebuild.exe                 BeBuild editor
-bin\InstallGPP.exe              toolchain checker/installer
-src\bebasic.cpp                 compiler source (preprocessor -> parser -> C++ codegen)
-include\bebasic_runtime.hpp     header-only runtime (S8, S16, arrays, GUI, graphics, files)
-include\g3.bbi                  simulated-3D G3* include library
-tools\                          BeBuild core/editor, bres, InstallGPP, test scripts
-examples\                       158 samples grouped by documentation chapter
-tests\                          93 positive and 116 negative regression programs
-tests\audit4\                   Take 4 edge-case audit suite and expected-failure runners
-Doc\                            HTML and text guides
-*.md / GitHub.txt               AI references, README, release notes
-```
-
-Build every sample (GUI programs are compiled but not run):
+Test cases are ordinary `.bb` programs with expectations embedded as comments (`MODE:`, `EXPECT:`, `EXPECT_EXIT:`, `EXPECT_STDERR_CONTAINS:`, `STDIN:`, `ENV:`). GUI and dialog tests drive real windows through deterministic hooks and safety-close timers, and audio tests can run silently, so the whole suite runs unattended.
 
 ```bat
-examples\build_all_examples.bat
+:: full test gate: .bb cases, persistence, form-builder, resources, web/ZIP, docs/registry
+python tests\run_tests.py
+
+:: development shortcuts
+python tests\run_tests.py --affected
+python tests\run_tests.py --only canvas,json --jobs 8
+
+:: docs/registry check only
+python auto\check_docs.py
+
+:: showcase verifier: build and run the examples, check output and gallery renders
+python auto\verify_examples.py --all --jobs 6
 ```
 
-Run the regression suite:
+Environment overrides: `BB_GXX` (C++ compiler command), `BB_WINDRES` (resource compiler command), and `BB_RUNTIME` (runtime header folder). `internal\Toolchain.md` documents the full build and test workflow.
 
-```bat
-cd tests
-run_tests.bat
-```
+## License
 
-Run the Take 4 audit suite:
+BeBasic is released into the **public domain — use at your own risk**. Forks and extensions should give credit where credit is due. See `LICENSE.txt`.
 
-```bat
-cd tests\audit4
-run_audit.bat
-powershell -NoProfile -ExecutionPolicy Bypass -File run_neg_audit.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File run_expect.ps1
-```
+Third-party components are covered in `THIRD_PARTY_NOTICES.txt`:
+
+- **zlib** — linked statically from the MinGW-w64 toolchain; used by the gzip and ZIP built-ins.
+- **Unicode Character Database 15.1.0** — generated tables in `runtime\bb_unicode.hpp` (Unicode License V3).
+- **SQLite** — loaded at runtime from the Windows-supplied `winsqlite3.dll`; no SQLite code is distributed with BeBasic.
+- **MinGW-w64 GCC runtime libraries** — linked statically into built programs; the GCC Runtime Library Exception permits compiled programs to be distributed under any license.
+- **Windows system components** — Win32, Common Controls, RichEdit, GDI+, WinHTTP, and `winsqlite3.dll`.
+
+BeBasic was built with extensive help from **DeepSeek AI**.
 
 ---
 
-## Verification
-
-This release was rebuilt and tested with MSYS2 MinGW-w64 UCRT64 G++:
-
-- `build.bat` — clean build of `bin\bebasic.exe`, `bin\bres.exe`, `bin\ebuild.exe`,
-  `bin\bebuild.exe`, and `bin\InstallGPP.exe`.
-- Full suite — **93 positive programs** (79 run + 14 GUI build-only) and **116 negative
-  tests**; every program compiles and runs.
-- Take 4 audit suite — **13 positive edge-case programs**, **68 compile-negative cases**, and
-  **9 expected fatal/exit checks**; all pass.
-- BeBuild headless tests and the editor smoke test pass.
-- Resource checks verify `bres` output, automatic GUI resources, `--no-res`, and
-  `bres --defaults-dir`.
-- Final result: **ALL TESTS COMPLETED**.
-
----
-
-## Deliberately not supported
-
-BeBasic is intentionally a subset. The following are **not** implemented:
-
-- `FIELD` statements and fixed-length strings, including:
-  - `FIELD # filenum, nSize AS fieldvar, [FROM] nStart TO nEnd AS fieldvar [, ...]`
-  - `FIELD DynamicStr, nSize AS fieldvar, [FROM] nStart TO nEnd AS fieldvar [, ...]`
-  - `FIELD RESET fieldvar [, ...]`
-  - `FIELD STRING fieldvar [, ...]`
-- Fixed-length strings (`Dim s As S8 * 10`) and `LSET`/`RSET`. Use dynamic strings and `Mid`
-  assignment.
-- PowerBASIC type names such as `LONG`, `STRING`, `WSTRING`, `SINGLE`, `VARIANT`, and
-  `CURRENCY` (they are rejected with a hint naming the BeBasic replacement).
-- Default/undeclared variables and type sigils/prefixes such as `A$`.
-- COM, SLL, unions, and fixed-length string buffers.
-- `ON ERROR` / `RESUME` (use `Try`/`Catch`/`Finally`).
-- `GOSUB` / `ON GOSUB`, `FOR EACH`, and `SELECT CASE` on UDT values.
-- PowerBASIC `IIF`/`IIF&`/`IIF$` conditional expressions; use `If`, `Select Case`, or
-  `StrComp(a, b, 1) = 0`.
-- PowerBASIC DDT syntax (BeBasic GUI is a small explicit `Gui*` wrapper; see
-  `Doc\Difference.html`).
-- Language-level threading. BeBasic is single-threaded by design; runtime `Err` state, handle
-  registries, and GUI/graphics/audio state are not synchronized for concurrent access.
-- Arrays with more than four dimensions, arrays of dynamic arrays, and `ArrClone` of pointer
-  arrays or UDTs containing pointer fields.
-- Optional/default parameters and `ParamArray`; overloads distinguished only by return type.
-
-`Static` locals, fixed-size array fields (acyclic), pointer fields, and recursive UDTs through
-dynamic array fields **are** supported; the old Take 73 restrictions no longer apply.
-
-Common PowerBASIC type mappings:
-
-| PowerBASIC | BeBasic |
-|---|---|
-| `LONG` / `INTEGER` | `I32` / `I16` |
-| `QUAD` / `DWORD` | `I64` / `U32` |
-| `BYTE` / `WORD` | `U8` / `U16` |
-| `SINGLE` / `DOUBLE` / `EXT` | `F32` / `F64` |
-| `STRING` | `S8` |
-| `WSTRING` | `S16` |
-
----
-
-## Notes for this release
-
-- Take 115 adds `ArrClone` and `InstallGPP.exe`; Take 114 adds recursive UDT dynamic-array
-  fields; Take 113 relocates the project to `C:\BeBasic`; Take 112 adds persistent `Static`
-  locals.
-- **`--check`** is the fast feedback loop: it runs the preprocessor, parser, and
-  semantic/codegen checks and exits without calling G++ or writing files.
-- A few command-like names have `B` or `BB` prefixes to avoid collisions with user variables
-  (for example `BPrint`, `BWrite`, `BInput`, `BFile*`). Many also work unprefixed where the name
-  cannot be confused with a variable.
-- Tab navigation is handled by `GuiRun` itself (not only `IsDialogMessage`), because BeBasic
-  windows are not Win32 dialog templates. Set `GuiSetDialogKeys h, 0` to opt out.
-- `GuiSetDefaultButton hWin, id` is both logical (`DM_GETDEFID`) and visual
-  (`BS_DEFPUSHBUTTON`); `id = 0` clears it.
-- Generated C++ is temporary (`<output>.bb.cpp`); pass `-k` to keep it for inspection.
-- The generated executable is self-contained with respect to BeBasic: there is no BeBasic
-  runtime DLL to ship. The standard MinGW C++ runtime is used unless `--static` is passed.
-- `sqlite3.dll` is loaded at run time from `UserDLLs` or the executable folder; no import
-  library or link flag is needed.
+BeBasic 0.3.0 · Public domain · Start with `Installation.html` · Manual: `Doc\index.html` · Examples: `examples\README.md`
